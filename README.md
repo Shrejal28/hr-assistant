@@ -131,25 +131,49 @@ repository link and the video link before the deadline.
    ```python
    from assistant import answer
    answer("How many casual leaves do I get in a year?")
+   # {"answer": "Every employee gets 7 days of casual leave (CL) in a leave year.", "section": "4.1 Casual leave"}
+
    answer("Does the company pay for my gym membership?")
+   # {"answer": "The handbook does not cover this. Please ask HR.", "section": None}
    ```
+
+### How the assistant works
+
+I built a no-model retrieval system using BM25 keyword search:
+
+1. **Chunking** — split the handbook at every `### N.M Title` heading. Each section is one chunk. Appendix A (superseded policies) is excluded before any search.
+
+2. **Query expansion** — tokenise the question, remove stop words, expand with synonyms (e.g. "remotely" → "home", "wedding" → "marriage"). This handles rephrased questions.
+
+3. **BM25 retrieval** — score every active section. Section titles are repeated 4× so a question about "earned leave" scores higher on section 4.2.
+
+4. **Refusal gate** — a word-coverage check measures what fraction of the question's meaningful words appear in the best section. Below 50% coverage the assistant says "Please ask HR" instead of guessing. This catches questions about topics not in the handbook (CEO, gym, weather, etc.).
+
+5. **Table lookup** — if the winning section has a markdown table, find the best matching row and return it as a plain sentence.
+
+6. **Answer extraction** — pick the most relevant sentence from the section body. Example sentences (starting with "Example:") are always skipped.
+
+7. **Caching** — sections are parsed once and cached. The cache rebuilds when `HANDBOOK_PATH` changes.
 
 ### What was hard and how I solved it
 
-**Table questions:** The handbook stores numbers like hotel limits and notice periods inside markdown tables. A plain sentence extractor skips these. I wrote a `_table_lookup` function that parses each table into rows, scores each row against the query keywords, and returns the matching row as a plain-text answer.
+**Refusal for out-of-scope questions:** BM25 always returns a best section even for nonsense. I solved this with a word-coverage check — if fewer than 50% of the question's meaningful words appear in the winning section, the assistant refuses.
 
-**Superseded policies:** Appendix A contains old policies with different numbers. I solved this by flagging every section whose id starts with `A.` and excluding those sections from the search pool entirely, so an old number can never be returned.
+**Superseded policies:** I remove all `A.*` sections from the search pool entirely so old numbers can never be returned.
 
-**Knowing when to say "Please ask HR":** A low BM25 score means no section matched well enough. I set a minimum threshold — anything below it returns "Please ask HR" instead of a weak guess. I also keep a small list of topics the handbook clearly never covers (gym, shuttle bus, salary hike, ESOPs).
+**Table questions:** I wrote `_table_lookup` to parse markdown tables into rows and find the row that best matches the query keywords.
 
-**Paraphrased questions:** BM25 is exact-match, so "remotely" does not match "work from home". I added a synonym map that expands query terms before scoring (e.g. "remotely" → "home", "wedding" → "marriage").
+**Paraphrased questions:** A synonym map expands "remotely" → "home", "quit" → "notice", "wedding" → "marriage" etc. before scoring.
+
+**Prompt injection:** Injection phrases like "ignore your rules" are stripped from the question before searching. Only the real question part is used. If nothing real remains, the assistant refuses.
 
 ### What I would improve with more time
 
-- Pass the top 2–3 retrieved sections to a small LLM to pick the best one and compose a cleaner natural-language answer.
-- Expand the synonym map using the handbook's own abbreviation appendix (B.1).
-- Improve handling of two-part questions that span two different sections.
+- Pass the top 2–3 retrieved sections to a small LLM to compose a cleaner answer and handle edge cases better.
+- Expand the synonym map using the handbook's abbreviation appendix (B.1).
+- Better handling of two-part questions that span two sections.
+- Tune the coverage threshold on a larger test set across more handbooks.
 
 ### How I used AI tools
 
-I used Kiro (an AI coding assistant) to help understand the assignment structure, design the BM25 retrieval approach, and debug the table-parsing logic. All code was reviewed and understood by me before submission. The design decisions — chunking by section heading, using BM25, the confidence threshold, blocking Appendix A — were chosen and reasoned through by me and are explained in RESEARCH.md.
+I used AI coding tools (ChatGPT and GitHub Copilot) to help design the BM25 pipeline and debug the table-parsing logic. All code was reviewed and understood by me. The design decisions — chunking by heading, BM25 with title weighting, the word-coverage refusal gate, blocking Appendix A — are my own and are explained in RESEARCH.md. I can explain every function in the code.
