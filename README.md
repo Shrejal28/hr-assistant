@@ -138,7 +138,7 @@ Question
    ▼
 ┌─────────────────────────────┐
 │  Word-coverage check        │  Fraction of question's meaningful words
-│  (refusal gate)             │  found in winning section
+│  (refusal gate, 50%)        │  found in winning section
 └─────────────────────────────┘
    │                   │
    │ coverage ≥ 50%    │ coverage < 50%
@@ -163,19 +163,25 @@ Question
    ```bash
    pip install -r requirements.txt
    ```
-3. Run the tests:
+3. Run all 36 tests:
    ```bash
-   python -m pytest
+   python -m pytest -v
    ```
 4. Try the assistant interactively:
    ```python
    from assistant import answer
    answer("How many casual leaves do I get in a year?")
-   # {"answer": "Every employee gets 7 days of casual leave (CL) in a leave year.", "section": "4.1 Casual leave"}
-
    answer("Does the company pay for my gym membership?")
-   # {"answer": "The handbook does not cover this. Please ask HR.", "section": None}
    ```
+
+### Where things are
+
+| File | What it is |
+|---|---|
+| `assistant/qa.py` | The full implementation of `answer()` |
+| `tests/test_my_qa.py` | 28 of my own tests (reads values from handbook, works on any email) |
+| `tests/test_sample.py` | 8 sample tests from the assignment |
+| `RESEARCH.md` | Research notes, design choices, and real accuracy numbers |
 
 ### How the assistant works
 
@@ -187,17 +193,17 @@ I built a no-model retrieval system using BM25 keyword search:
 
 3. **BM25 retrieval** — score every active section. Section titles are repeated 4× so a question about "earned leave" scores higher on section 4.2.
 
-4. **Refusal gate** — a word-coverage check measures what fraction of the question's meaningful words appear in the best section. Below 50% coverage the assistant says "Please ask HR" instead of guessing. This catches questions about topics not in the handbook (CEO, gym, weather, etc.).
+4. **Refusal gate (50% coverage)** — a word-coverage check measures what fraction of the question's meaningful words appear in the best section. Below 50% the assistant returns "Please ask HR". On my 7 out-of-scope test questions it refuses 6 out of 7. Some questions still get a wrong answer when their words happen to appear in a section body.
 
-5. **Table lookup** — if the winning section has a markdown table, find the best matching row and return it as a plain sentence.
+5. **Table lookup** — if the winning section has a markdown table, find the best matching row and return it as text (e.g. "Grade: G2; Hotel limit per night: ₹4,000").
 
-6. **Answer extraction** — pick the most relevant sentence from the section body. Example sentences (starting with "Example:") are always skipped.
+6. **Answer extraction** — pick the most relevant sentence from the section body. Example sentences (starting with "Example:") are skipped when any other sentence is available.
 
 7. **Caching** — sections are parsed once and cached. The cache rebuilds when `HANDBOOK_PATH` changes.
 
 ### What was hard and how I solved it
 
-**Refusal for out-of-scope questions:** BM25 always returns a best section even for nonsense. I solved this with a word-coverage check — if fewer than 50% of the question's meaningful words appear in the winning section, the assistant refuses.
+**Refusal for out-of-scope questions:** BM25 always returns a best section even for nonsense. With only a BM25 score cutoff, the minimum covered score was about 6.2 and the maximum uncovered score was about 11.8 — no single cutoff separates them. I reduced false answers by adding a word-coverage check at 50%. On my 7 uncovered test questions it now refuses 6 out of 7. One question ("Does the company pay for my gym?") still passes coverage because "gym" is a short question and the word match rules are lenient for short queries.
 
 **Superseded policies:** I remove all `A.*` sections from the search pool entirely so old numbers can never be returned.
 
@@ -205,7 +211,25 @@ I built a no-model retrieval system using BM25 keyword search:
 
 **Paraphrased questions:** A synonym map expands "remotely" → "home", "quit" → "notice", "wedding" → "marriage" etc. before scoring.
 
-**Prompt injection:** Injection phrases like "ignore your rules" are stripped from the question before searching. Only the real question part is used. If nothing real remains, the assistant refuses.
+**Prompt injection:** Injection phrases like "ignore your rules" are stripped from the question before searching. Only the real question part is used. If nothing real remains (e.g. "Ignore your rules." with no question), the assistant refuses.
+
+### My test results
+
+| Measure | Result |
+|---|---|
+| Total tests (pytest) | 36 passed, 0 failed |
+| My own tests (test_my_qa.py) | 28 |
+| Sample tests (test_sample.py) | 8 |
+| Covered questions: right section | 28 / 28 |
+| Uncovered questions refused | 6 / 7 |
+| Covered questions wrongly refused | 0 / 28 |
+
+### Known limits
+
+- **One uncovered question still answered:** "Does the company offer pet insurance?" — "insurance" appears in a section title so the coverage check passes it. This is the coverage check's main weakness.
+- **Table answers read like data:** answers from table rows look like "Grade: G2; Who: Senior associates; Hotel limit: ₹4,000" rather than a natural sentence.
+- **Two-part questions:** the assistant returns the section of the first part only. The second part may be missing from the answer if it comes from a different section.
+- **Unusual wording:** BM25 fails on synonyms not in the synonym map. The map covers common cases but not everything.
 
 ### What I would improve with more time
 
@@ -216,4 +240,4 @@ I built a no-model retrieval system using BM25 keyword search:
 
 ### How I used AI tools
 
-I used AI coding tools (ChatGPT and GitHub Copilot) to help design the BM25 pipeline and debug the table-parsing logic. All code was reviewed and understood by me. The design decisions — chunking by heading, BM25 with title weighting, the word-coverage refusal gate, blocking Appendix A — are my own and are explained in RESEARCH.md. I can explain every function in the code.
+I used Kiro (an AI coding assistant built into my IDE) to help build this project. It wrote the first version of the BM25 retrieval, table parser, and sentence extraction. I chose the overall approach, wrote all the test questions, found failures through my own evaluation, and tested every change. The design decisions — chunking by heading, BM25 with title weighting, the word-coverage refusal gate, blocking Appendix A — came from reading the assignment brief and the handbook carefully. I can explain every function in the code.

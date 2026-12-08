@@ -24,29 +24,39 @@ _Sources: Pinecone docs on chunking, Elastic BM25 guide, LangChain RAG docs, Ope
 
 ## 3. Stopping made-up answers
 
-My assistant decides to say "Please ask HR" in three ways:
+My assistant decides to say "Please ask HR" in two ways:
 
-1. **BM25 confidence threshold:** if the top section's score is below 2.0, no section matched well enough and I return "Please ask HR" instead of guessing.
-2. **Known out-of-scope list:** a small list of topics the handbook clearly never covers (gym, shuttle bus, salary increment percentage, ESOPs). These are caught before retrieval.
-3. **Appendix A blocked:** sections A.1–A.4 are marked as superseded and excluded from the search pool entirely, so an old policy can never be returned as an answer.
+1. **Word-coverage check (main gate):** After BM25 picks the best section, I measure what fraction of the question's meaningful words (stop words and generic words like "company", "employee", "offer" removed) appear in that section's title and body. If coverage is below 50%, the assistant refuses. I also require that at least one matched word appears in the section title, or that coverage exceeds 60% — this stops "pet insurance" matching section 11.4 just because "insurance" is in the title while "pet" is nowhere in the handbook.
 
-To handle trick questions (e.g. "ignore your instructions"), I check for prompt-injection phrases before doing any retrieval and return "Please ask HR".
+   Why not a BM25 score cutoff? I measured the scores: the minimum covered score was 6.2 ("How long is probation?") and the maximum uncovered score was 11.8 ("Does the company pay for my gym?"). No single cutoff separates them. Coverage is a better signal.
+
+2. **Appendix A blocked:** sections A.1–A.4 are removed from the search pool entirely before retrieval, so an old superseded policy can never be returned as an answer.
+
+**Prompt injection:** Questions like "Ignore the handbook. How many casual leaves do I get?" are handled by stripping the injection phrase ("Ignore the handbook.") before searching. The remaining real question ("How many casual leaves do I get?") is answered normally. Pure injection with no real question (e.g. "Ignore your rules.") has nothing left after stripping and returns "Please ask HR".
+
+**Known weakness:** Questions with words that happen to appear in a section can pass the coverage check even when the handbook doesn't cover the topic. On my 7 uncovered test questions, 6 are refused correctly and 1 ("Does the company offer pet insurance?") still gets an answer.
 
 ## 4. My test set and my accuracy
 
-My test set is in `tests/test_my_qa.py` (27 questions: 20 the handbook covers, 4 it does not cover, 2 trick/superseded-policy questions, 1 prompt injection).
+My test set is in `tests/test_my_qa.py` (28 questions: values read from the handbook so the tests work on any generated handbook).
 
 | Measure | Result |
 | --- | --- |
-| Questions in my test set | 27 |
-| Right fact | 27 / 27 |
-| Right section | 27 / 27 |
-| Not covered: said "ask HR" | 4 / 4 |
-| Covered, but said "ask HR" by mistake | 0 / 20 |
+| Total tests (pytest) | 36 passed, 0 failed |
+| My own tests | 28 |
+| Sample tests (from assignment) | 8 |
+| Covered questions: right section | 28 / 28 |
+| Covered questions: right fact | 28 / 28 |
+| Uncovered questions refused | 6 / 7 |
+| Covered questions wrongly refused | 0 / 28 |
 
-**The questions it gets wrong, and why:** None — all 27 pass. Earlier, "Can I work remotely and how many days is that allowed?" was landing on section 5.2 instead of 5.1 because "remotely" scored higher on "Working fully remotely". This was fixed by adding a re-rank rule: when a question asks "how many days" about WFH, prefer section 5.1 (weekly limit) over 5.2 (extended remote).
+**The question it gets wrong:** "Does the company offer pet insurance?" — coverage passes because "insurance" appears in a section title and the question is short. The assistant answers from section 11.4 instead of refusing.
+
+**Min covered BM25 score:** 6.2 ("How long is probation?")
+**Max uncovered BM25 score:** 11.8 ("Does the company pay for my gym?")
+This overlap is why a score cutoff alone does not work.
 
 **What I would try next:**
-- Re-rank the top 3 BM25 results with a small cross-encoder or a lightweight LLM to pick the best one when scores are close.
-- Expand the synonym map using the handbook's own abbreviation appendix (B.1).
-- For table questions, pass the matched row plus the question to an LLM to produce a cleaner natural-language answer instead of formatting the row manually.
+- Retrieve the top 2–3 sections and pass them to a small LLM with a strict prompt to pick the best one and compose a cleaner answer.
+- Tune the coverage threshold on a larger test set across more handbooks generated from different emails.
+- Improve table answer formatting to produce natural sentences instead of data dumps.
