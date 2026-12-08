@@ -113,6 +113,46 @@ repository link and the video link before the deadline.
 
 ## Your notes
 
+### How the assistant works — diagram
+
+```
+Question
+   │
+   ▼
+┌─────────────────────────────┐
+│  Strip injection phrases    │  e.g. "Ignore the handbook."
+│  (keep the real question)   │
+└─────────────────────────────┘
+   │
+   ▼
+┌─────────────────────────────┐
+│  Tokenise + expand synonyms │  "remotely" → "home", "quit" → "notice"
+└─────────────────────────────┘
+   │
+   ▼
+┌─────────────────────────────┐
+│  BM25 retrieval             │  Score every section (Appendix A excluded)
+│  Title repeated 4×          │  Best matching section wins
+└─────────────────────────────┘
+   │
+   ▼
+┌─────────────────────────────┐
+│  Word-coverage check        │  Fraction of question's meaningful words
+│  (refusal gate)             │  found in winning section
+└─────────────────────────────┘
+   │                   │
+   │ coverage ≥ 50%    │ coverage < 50%
+   ▼                   ▼
+┌──────────────┐   ┌─────────────────────────────┐
+│ Table lookup │   │ "Please ask HR"  section=None│
+│ or sentence  │   └─────────────────────────────┘
+│ extraction   │
+└──────────────┘
+   │
+   ▼
+{"answer": "...", "section": "N.M Title"}
+```
+
 ### How to run
 
 1. Generate your handbook (use the email from your invitation):
