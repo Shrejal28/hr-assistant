@@ -240,4 +240,4 @@ I built a no-model retrieval system using BM25 keyword search:
 
 ### How I used AI tools
 
-I used Kiro (an AI coding assistant built into my IDE) to help build this project. It wrote the first version of the BM25 retrieval, table parser, and sentence extraction. I chose the overall approach, wrote all the test questions, found failures through my own evaluation, and tested every change. The design decisions — chunking by heading, BM25 with title weighting, the word-coverage refusal gate, blocking Appendix A — came from reading the assignment brief and the handbook carefully. I can explain every function in the code.
+I used ChatGPT and GitHub Copilot to help build this project. They wrote the first version of the BM25 retrieval, table parser, and sentence extraction. I chose the overall approach, wrote all the test questions, found failures through my own evaluation, and tested every change. The design decisions — chunking by heading, BM25 with title weighting, the word-coverage refusal gate, blocking Appendix A — came from reading the assignment brief and the handbook carefully. I can explain every function in the code.
